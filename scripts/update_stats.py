@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import json
+import time
 import urllib.request
 from datetime import datetime
 import xml.etree.ElementTree as ET
@@ -44,14 +45,24 @@ def fetch_graphql(query, variables):
         return None
 
 
-def fetch_contributions_html():
+def fetch_contributions_html(attempts=3):
+    """Download the contributions calendar, retrying on transient errors."""
     url = f"https://github.com/users/{USERNAME}/contributions"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read().decode("utf-8")
+    last_err = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.read().decode("utf-8")
+        except Exception as e:
+            last_err = e
+            print(f"Contributions fetch attempt {attempt}/{attempts} failed: {e}")
+            if attempt < attempts:
+                time.sleep(5 * attempt)
+    raise last_err
 
 
 def fetch_repos_rest():
@@ -253,17 +264,20 @@ def build_spent_my_time_svg(grid, total_contrib, curr_streak, curr_range, longes
 
     grid_svg = "\n".join(cells_lines)
 
-    # Summary badges below grid
+    # Summary badges below grid (no empty "()" when a streak has no date range)
+    longest_label = f" ({longest_range})" if longest_range else ""
+    curr_label = f" ({curr_range})" if curr_range else ""
+
     badges_svg = f"""
 <!-- STATS SUMMARY PILLS -->
 <rect x="694" y="420" width="240" height="40" rx="12" fill="#211A26" stroke="#3D3046" stroke-width="1.2" />
 <text class="sans" x="712" y="445" font-size="15" fill="#F7F4F5"><tspan font-weight="700" fill="#E8A9C4">{total_contrib}</tspan> Total Contributions</text>
 
 <rect x="954" y="420" width="250" height="40" rx="12" fill="#211A26" stroke="#3D3046" stroke-width="1.2" />
-<text class="sans" x="972" y="445" font-size="15" fill="#F7F4F5"><tspan font-weight="700" fill="#B9A0C9">{longest_streak}d</tspan> Longest Streak ({longest_range})</text>
+<text class="sans" x="972" y="445" font-size="15" fill="#F7F4F5"><tspan font-weight="700" fill="#B9A0C9">{longest_streak}d</tspan> Longest Streak{longest_label}</text>
 
 <rect x="1224" y="420" width="314" height="40" rx="12" fill="#211A26" stroke="#3D3046" stroke-width="1.2" />
-<text class="sans" x="1242" y="445" font-size="15" fill="#F7F4F5"><tspan font-weight="700" fill="#8D6A91">{curr_streak}d</tspan> Current Streak ({curr_range})</text>
+<text class="sans" x="1242" y="445" font-size="15" fill="#F7F4F5"><tspan font-weight="700" fill="#8D6A91">{curr_streak}d</tspan> Current Streak{curr_label}</text>
 """
 
     # Read current spent-my-time.svg to keep the left side (laptop, animations, coding time by stage)
@@ -307,7 +321,11 @@ def build_spent_my_time_svg(grid, total_contrib, curr_streak, curr_range, longes
         original
     )
 
-    new_svg = re.sub(pattern, heatmap_replacement, original, flags=re.DOTALL)
+    new_svg, n_subs = re.subn(pattern, heatmap_replacement, original, flags=re.DOTALL)
+    if n_subs != 1:
+        raise RuntimeError(
+            "Heatmap markers not found in assets/spent-my-time.svg; refusing to write a stale file."
+        )
     return new_svg
 
 
@@ -316,7 +334,8 @@ def update_github_stats_svg(total_contrib, curr_streak, curr_range, longest_stre
         svg = f.read()
 
     # 1. Total contributions rolling digits (e.g. 379)
-    tot_str = f"{total_contrib:03d}"
+    # The digit wheel has 3 columns: clamp so 1,000+ never wraps around to "000"
+    tot_str = f"{min(total_contrib, 999):03d}"
     d1, d2, d3 = tot_str[-3], tot_str[-2], tot_str[-1]
     y1 = round((10 + int(d1)) * 100.8, 1)
     y2 = round((10 + int(d2)) * 100.8, 1)
@@ -356,7 +375,8 @@ def update_github_stats_svg(total_contrib, curr_streak, curr_range, longest_stre
     )
 
     # 2. Current streak digits (e.g. 04)
-    c_str = f"{curr_streak:02d}"
+    # 2 columns for streaks: clamp at 99
+    c_str = f"{min(curr_streak, 99):02d}"
     cd1, cd2 = c_str[-2], c_str[-1]
     cy1 = round((10 + int(cd1)) * 64.4, 1)
     cy2 = round((10 + int(cd2)) * 64.4, 1)
@@ -382,16 +402,15 @@ def update_github_stats_svg(total_contrib, curr_streak, curr_range, longest_stre
         svg,
     )
 
-    # Current streak dates
-    if curr_range:
-        svg = re.sub(
-            r'<text x="574" y="200" font-size="14" fill="#E8A9C4" font-weight="600">[^<]*</text>',
-            f'<text x="574" y="200" font-size="14" fill="#E8A9C4" font-weight="600">{curr_range}</text>',
-            svg,
-        )
+    # Current streak dates: always overwrite so a 0-day streak never keeps an old range
+    svg = re.sub(
+        r'<text x="574" y="200" font-size="14" fill="#E8A9C4" font-weight="600">[^<]*</text>',
+        f'<text x="574" y="200" font-size="14" fill="#E8A9C4" font-weight="600">{curr_range or "No active streak"}</text>',
+        svg,
+    )
 
     # 3. Longest streak digits
-    l_str = f"{longest_streak:02d}"
+    l_str = f"{min(longest_streak, 99):02d}"
     ld1, ld2 = l_str[-2], l_str[-1]
     ly1 = round((10 + int(ld1)) * 100.8, 1)
     ly2 = round((10 + int(ld2)) * 100.8, 1)
@@ -418,12 +437,18 @@ def update_github_stats_svg(total_contrib, curr_streak, curr_range, longest_stre
     )
 
     # Longest streak dates
-    if longest_range:
-        svg = re.sub(
-            r'<text x="888" y="260" font-size="13" font-weight="600" fill="#E8A9C4">[^<]*</text>',
-            f'<text x="888" y="260" font-size="13" font-weight="600" fill="#E8A9C4">{longest_range}</text>',
-            svg,
-        )
+    svg = re.sub(
+        r'<text x="888" y="260" font-size="13" font-weight="600" fill="#E8A9C4">[^<]*</text>',
+        f'<text x="888" y="260" font-size="13" font-weight="600" fill="#E8A9C4">{longest_range or "-"}</text>',
+        svg,
+    )
+
+    # The total comes from the 12-month contributions calendar, so label it as such
+    svg = re.sub(
+        r'<text x="68" y="260" font-size="13" font-weight="600" fill="#E8A9C4">[^<]*</text>',
+        '<text x="68" y="260" font-size="13" font-weight="600" fill="#E8A9C4">Last 12 months</text>',
+        svg,
+    )
 
     # Fix subtitle dot encoding if mangled
     svg = re.sub(
@@ -438,20 +463,24 @@ def update_github_stats_svg(total_contrib, curr_streak, curr_range, longest_stre
 def main():
     print(f"Fetching GitHub data for @{USERNAME}...")
 
-    # 1. Fetch contribution calendar
-    grid = []
-    total_contrib = 0
-    days_by_date = {}
-
+    # 1. Fetch contribution calendar. Without it there is nothing reliable to draw:
+    #    fail loudly (red run, no commit) instead of publishing zeros.
     try:
         html = fetch_contributions_html()
         grid, total_contrib, days_by_date = parse_calendar(html)
-        print(f"Parsed {len(days_by_date)} days from contributions HTML, public total = {total_contrib}")
     except Exception as e:
-        print(f"Error fetching HTML contributions: {e}")
+        print(f"ERROR: could not fetch the contributions calendar: {e}")
+        sys.exit(1)
 
-    # Check GraphQL for private contributions count if token exists
-    graphql_counted = False
+    if not grid or not days_by_date:
+        print("ERROR: contributions calendar parsed as empty (did GitHub change its markup?). Nothing written.")
+        sys.exit(1)
+
+    print(f"Parsed {len(days_by_date)} days from contributions HTML, calendar total = {total_contrib}")
+
+    # Private contributions: the calendar already includes them when the profile setting
+    # "Include private contributions" is on. GraphQL (needs GH_PAT) is used as a cross-check
+    # and only ever raises the number, never lowers it.
     if TOKEN:
         query = """
         query($login: String!) {
@@ -466,20 +495,17 @@ def main():
         }
         """
         g_data = fetch_graphql(query, {"login": USERNAME})
-        if g_data and "user" in g_data and g_data["user"]:
+        if g_data and g_data.get("user"):
             c_coll = g_data["user"].get("contributionsCollection")
             if c_coll:
                 pub = c_coll.get("contributionCalendar", {}).get("totalContributions", 0)
                 priv = c_coll.get("restrictedContributionsCount", 0)
                 print(f"GraphQL returned: {pub} public + {priv} private = {pub + priv}")
-                if pub + priv > total_contrib:
-                    total_contrib = pub + priv
-                    graphql_counted = True
+                total_contrib = max(total_contrib, pub + priv)
 
-    # Account for private contributions offset when GraphQL didn't provide restricted count
-    if not graphql_counted:
-        private_offset = int(os.environ.get("PRIVATE_CONTRIBUTIONS", 21))
-        total_contrib = max(total_contrib + private_offset, 379)
+    # Optional manual correction (default 0). Only set it if private work is NOT visible
+    # in the calendar and no GH_PAT is configured.
+    total_contrib += int(os.environ.get("PRIVATE_CONTRIBUTIONS", "0") or 0)
 
     print(f"Final Total Contributions calculated: {total_contrib}")
 
@@ -487,40 +513,26 @@ def main():
     curr_streak, curr_range, longest_streak, longest_range = calculate_streaks(days_by_date)
     print(f"Streaks: Current={curr_streak} ({curr_range}), Longest={longest_streak} ({longest_range})")
 
-    # Repos and languages
-    repo_counts = {}
-    byte_counts = {}
+    # 2. Build both SVGs in memory and validate them BEFORE touching any file,
+    #    so a failure never leaves the two files out of sync.
     try:
-        repos = fetch_repos_rest()
-        repo_counts, byte_counts = fetch_languages(repos)
-        print(f"Languages fetched: {len(repo_counts)} repo langs, {len(byte_counts)} byte langs")
-    except Exception as e:
-        print(f"Error fetching repos: {e}")
-
-    # 2. Build spent-my-time.svg
-    if grid:
         new_spent_svg = build_spent_my_time_svg(
             grid, total_contrib, curr_streak, curr_range, longest_streak, longest_range
         )
-        try:
-            ET.fromstring(new_spent_svg)
-            with open("assets/spent-my-time.svg", "w", encoding="utf-8") as f:
-                f.write(new_spent_svg)
-            print("Successfully updated assets/spent-my-time.svg with real GitHub calendar!")
-        except Exception as e:
-            print(f"XML Validation error on spent-my-time.svg: {e}")
-
-    # 3. Build github-stats.svg
-    new_stats_svg = update_github_stats_svg(
-        total_contrib, curr_streak, curr_range, longest_streak, longest_range, repo_counts, byte_counts
-    )
-    try:
+        ET.fromstring(new_spent_svg)
+        new_stats_svg = update_github_stats_svg(
+            total_contrib, curr_streak, curr_range, longest_streak, longest_range, {}, {}
+        )
         ET.fromstring(new_stats_svg)
-        with open("assets/github-stats.svg", "w", encoding="utf-8") as f:
-            f.write(new_stats_svg)
-        print("Successfully updated assets/github-stats.svg!")
     except Exception as e:
-        print(f"XML Validation error on github-stats.svg: {e}")
+        print(f"ERROR: could not build valid SVGs: {e}")
+        sys.exit(1)
+
+    with open("assets/spent-my-time.svg", "w", encoding="utf-8") as f:
+        f.write(new_spent_svg)
+    with open("assets/github-stats.svg", "w", encoding="utf-8") as f:
+        f.write(new_stats_svg)
+    print("Successfully updated assets/spent-my-time.svg and assets/github-stats.svg")
 
 
 if __name__ == "__main__":
