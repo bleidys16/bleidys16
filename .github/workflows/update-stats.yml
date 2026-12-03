@@ -2,19 +2,29 @@ name: Update GitHub Stats & Activity Heatmap
 
 on:
   schedule:
-    # Runs every hour at minute 0
-    - cron: '0 * * * *'
+    # Twice an hour, at off-peak minutes. GitHub delays/drops scheduled runs at :00
+    # (the busiest minute of the hour), so we avoid it and give it two chances per hour.
+    - cron: '11,41 * * * *'
   workflow_dispatch: # Allows running manually anytime from the Actions tab with 1 click
   push:
     branches:
       - main
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/update-stats.yml'
 
 permissions:
   contents: write
 
+# Never run two updates at once (avoids push conflicts between scheduled/manual runs)
+concurrency:
+  group: update-stats
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,7 +38,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
-          PRIVATE_CONTRIBUTIONS: 21
         run: |
           python scripts/update_stats.py
 
@@ -40,6 +49,15 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes in SVG files to commit."
           else
+            # Bump the image version in the README so GitHub's image cache (camo)
+            # fetches the fresh SVGs instead of serving an old copy.
+            sed -i -E "/assets\/(github-stats|spent-my-time)\.svg/ s/\?v=[0-9]+/?v=${GITHUB_RUN_ID}/" README.md
+            git add README.md
             git commit -m "🤖 Auto-update GitHub stats & activity heatmap [skip ci]"
-            git push
+            for attempt in 1 2 3; do
+              git pull --rebase origin main && git push && exit 0
+              echo "Push attempt $attempt failed, retrying..."
+              sleep 5
+            done
+            exit 1
           fi
