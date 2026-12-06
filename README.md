@@ -101,13 +101,13 @@ Análisis de CSV con visualizaciones y NLP.
 <h3 align="center"><code>// github stats</code></h3>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/bleidys16/bleidys16/main/assets/github-stats.svg?v=47457888969" width="100%" alt="GitHub stats" />
+  <img src="https://raw.githubusercontent.com/bleidys16/bleidys16/main/assets/github-stats.svg?v=47585359134" width="100%" alt="GitHub stats" />
 </p>
 
 <h3 align="center"><code>// spent my time</code></h3>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/bleidys16/bleidys16/main/assets/spent-my-time.svg?v=47457888969" width="100%" alt="Spent my time" />
+  <img src="https://raw.githubusercontent.com/bleidys16/bleidys16/main/assets/spent-my-time.svg?v=47585359134" width="100%" alt="Spent my time" />
 </p>
 
 <br/>
