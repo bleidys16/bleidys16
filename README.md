@@ -113,5 +113,5 @@ Análisis de CSV con visualizaciones y NLP.
 <br/>
 
 <p align="center">
-  <sub>💗 thanks for stopping by - let's build something — <a href="mailto:lariosbleidys@gmail.com">let's talk</a></sub>
+  <sub>💗 thanks for stopping by, ¡let's build something! — <a href="mailto:lariosbleidys@gmail.com">let's talk</a></sub>
 </p>
