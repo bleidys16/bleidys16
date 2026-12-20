@@ -39,7 +39,7 @@ I'm currently exploring **APIs, cloud deployment, and data visualization** to bu
 Developed an industrial mobile app for **SuperBrix** to track shop-floor downtime in real time via voice logs and Groq NLP, replacing paper records with live Pareto dashboards.
 
 🎓 **Education & Focus**  
-Studying ADSO at **SENA** & 3rd semester **Software & Data Engineering** at **IU Digital**. Focused on **Machine Learning**, data analysis, and building full-stack products from UI to database.
+Studying ADSO at **SENA** & 4th semester **Software & Data Engineering** at **IU Digital de Antioquia**. Focused on **Machine Learning**, data analysis, and building full-stack products from UI to database.
 
 </td>
 </tr>
